@@ -32,7 +32,9 @@ object Premium {
         sp.edit().putBoolean("premium_checked", true).putBoolean("legacy_ship", existing).apply()
     }
 
-    fun unlocked(c: Context) = Prefs.sp(c).getBoolean("premium", false)
+    // Nel nostro fork tutto è sbloccato: nessun codice Premium da inserire (licenza MIT, avviso di copyright mantenuto in LICENSE).
+    @Suppress("UNUSED_PARAMETER")
+    fun unlocked(c: Context) = true
 
     /** Spaceship mode (the parked cockpit): with Premium, or for anyone who had Layby before it became Premium. */
     fun shipIncluded(c: Context) = unlocked(c) || Prefs.sp(c).getBoolean("legacy_ship", false)
