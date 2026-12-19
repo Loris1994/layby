@@ -37,6 +37,8 @@ class HelpActivity : AppCompatActivity() {
         ui = PhoneUi(this)
         page = ui.page()
         render()
+        // Debug shortcut from the PC: adb shell am start -n app.layby/.HelpActivity --ez aa_fix true
+        if (savedInstanceState == null && intent.getBooleanExtra("aa_fix", false)) AaFix.start(this)
     }
 
     // Back from Android's notification-access screen: show the new On/Off
@@ -102,12 +104,17 @@ class HelpActivity : AppCompatActivity() {
         // ---- Setting up ----
         page.addView(u.section(tr("Set up Layby for Android Auto")))
         val inst = Diagnostics.installer(this)
-        val okInstall = Diagnostics.installerLooksOk(inst)
+        val okInstall = AaFix.carWillShow(this)
         val check = u.card()
-        u.addRow(check, u.row(u.icon(res = R.drawable.ms_shield, bg = if (okInstall) PhoneUi.GREEN else PhoneUi.RED),
-            if (okInstall) tr("Installed the right way") else tr("Android Auto may hide Layby"),
-            if (okInstall) tr("Installed by %1\$s. Android Auto should list Layby.", Diagnostics.installerName(inst))
-            else tr("Installed by %1\$s. Android Auto only lists apps that look like they came from Google Play: reinstall with one of the apps in step 1.", Diagnostics.installerName(inst))))
+        val checkIcon = u.icon(res = R.drawable.ms_shield, bg = if (okInstall) PhoneUi.GREEN else PhoneUi.RED)
+        if (okInstall) {
+            u.addRow(check, u.row(checkIcon, tr("Installed the right way"),
+                tr("Installed by %1\$s. Android Auto should list Layby.", Diagnostics.installerName(inst))))
+        } else {
+            u.addRow(check, u.row(checkIcon, tr("Android Auto may hide Layby"),
+                tr("Layby was installed from a computer or file, so a real car hides it (the car emulator doesn't). Tap Fix, then Install."),
+                { AaFix.start(this) }, u.pill(tr("Fix"), PhoneUi.ACCENT, filled = true) { AaFix.start(this) }))
+        }
         page.addView(check)
         val steps = u.card()
         listOf(
