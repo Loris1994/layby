@@ -62,6 +62,14 @@ class CarUi(ctx: Context, private val withToolbar: Boolean = false) : FrameLayou
     private val games = GamesView(ctx).apply { visibility = GONE }
     private val expanded = HashSet<String>()
 
+    // The left sidebar can be hidden to give the screen (above all videos) the whole width. A small tab on the edge
+    // brings it back; it fades after a few seconds so it doesn't sit on the picture.
+    private val shifted = ArrayList<View>()
+    private lateinit var sidebarView: View
+    private val sidebarTab = TextView(ctx)
+    private var sidebarOpen = true
+    private val dimTab = Runnable { sidebarTab.alpha = 0.3f }
+
     private var fsCallback: WebChromeClient.CustomViewCallback? = null
     private var desktop = false
     private var lastWidth = 0
@@ -111,7 +119,18 @@ class CarUi(ctx: Context, private val withToolbar: Boolean = false) : FrameLayou
         addView(media, content())
         addView(ship, content())
         addView(games, content())
-        addView(buildSidebar(), FrameLayout.LayoutParams(dp(SIDEBAR_DP), MATCH, Gravity.START))
+        sidebarView = buildSidebar()
+        addView(sidebarView, FrameLayout.LayoutParams(dp(SIDEBAR_DP), MATCH, Gravity.START))
+        sidebarTab.apply {
+            gravity = Gravity.CENTER; setTextColor(Color.WHITE); textSize = 26f; setTypeface(typeface, Typeface.BOLD)
+            background = rounded(0xAA000000.toInt(), dp(10).toFloat())
+            contentDescription = tr("Show or hide the buttons")
+            setOnClickListener { setSidebar(!sidebarOpen) }
+        }
+        addView(sidebarTab, FrameLayout.LayoutParams(dp(34), dp(96), Gravity.START or Gravity.CENTER_VERTICAL))
+        shifted.addAll(listOf(web, webBar, ambient, home, tv, fullscreen, mirror, saver, lyrics, books, videos, media, ship, games))
+        sidebarOpen = Prefs.sp(ctx).getBoolean("sidebar_open", true)
+        applySidebar()
         addView(banner, FrameLayout.LayoutParams(WRAP, WRAP, Gravity.BOTTOM or Gravity.END).apply { setMargins(0, 0, dp(8), dp(8)) })
         addView(cover, FrameLayout.LayoutParams(MATCH, MATCH))
 
@@ -229,6 +248,26 @@ class CarUi(ctx: Context, private val withToolbar: Boolean = false) : FrameLayou
         return true
     }
 
+    private fun sidebarPx() = if (sidebarOpen) dp(SIDEBAR_DP) else 0
+
+    private fun setSidebar(open: Boolean) {
+        sidebarOpen = open
+        Prefs.sp(context).edit().putBoolean("sidebar_open", open).apply()
+        applySidebar()
+        post { if (home.visibility == VISIBLE) rebuildHome() }
+    }
+
+    private fun applySidebar() {
+        val m = sidebarPx()
+        shifted.forEach { v -> (v.layoutParams as? LayoutParams)?.let { if (it.leftMargin != m) { it.leftMargin = m; v.layoutParams = it } } }
+        sidebarView.visibility = if (sidebarOpen) VISIBLE else GONE
+        sidebarTab.text = if (sidebarOpen) "‹" else "›"
+        (sidebarTab.layoutParams as? LayoutParams)?.let { it.leftMargin = m; sidebarTab.layoutParams = it }
+        sidebarTab.alpha = 0.7f
+        sidebarTab.removeCallbacks(dimTab)
+        if (!sidebarOpen) sidebarTab.postDelayed(dimTab, 4000)
+    }
+
     /** Icon sidebar on the left, like Android Auto's own: Home, Back, Keyboard, Fill screen, Reload. */
     private fun buildSidebar(): View = LinearLayout(context).apply {
         orientation = LinearLayout.VERTICAL
@@ -275,10 +314,10 @@ class CarUi(ctx: Context, private val withToolbar: Boolean = false) : FrameLayou
         if (lyrics.visibility == VISIBLE) return lyrics.scrollTarget()
         // Books: the middle (the book's page). Elsewhere (home, web pages, Live TV): where you last tapped, so
         // rows that scroll sideways still work, unless that was the sidebar, whose buttons don't scroll.
-        val centre = android.graphics.PointF((dp(SIDEBAR_DP) + width) / 2f, height / 2f)
+        val centre = android.graphics.PointF((sidebarPx() + width) / 2f, height / 2f)
         if (fullscreen.visibility == VISIBLE) return null
         if (books.visibility == VISIBLE || videos.visibility == VISIBLE || media.visibility == VISIBLE) return centre
-        return if (lastX < dp(SIDEBAR_DP)) centre else null
+        return if (lastX < sidebarPx()) centre else null
     }
 
     fun typeText(text: String) {
