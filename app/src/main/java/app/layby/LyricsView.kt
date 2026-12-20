@@ -133,7 +133,7 @@ class LyricsView(ctx: Context) : FrameLayout(ctx) {
                 setTextColor(0xFF9A9A9A.toInt()); maxLines = 1; ellipsize = TextUtils.TruncateAt.END
             }, LinearLayout.LayoutParams(0, WRAP, 1f).apply { marginStart = dp(10) })
             addView(moreBtn.apply {
-                text = "⋯"; setTextColor(0xFFDDDDDD.toInt()); gravity = Gravity.CENTER
+                text = "⋯"; setTextColor(0xFFDDDDDD.toInt()); gravity = Gravity.CENTER; setTypeface(typeface, Typeface.BOLD)
                 contentDescription = tr("More")
                 setOnClickListener { if (moreSheet.visibility == VISIBLE) closeSheet() else openSheet() }
             }, LinearLayout.LayoutParams(dp(48), dp(48)))
@@ -141,7 +141,8 @@ class LyricsView(ctx: Context) : FrameLayout(ctx) {
 
         // Lyrics
         lines.orientation = LinearLayout.VERTICAL
-        scroll.apply { isVerticalScrollBarEnabled = false; addView(lines, LayoutParams(MATCH, WRAP)) }
+        // Lines at the top and bottom edge fade out instead of being cut in half.
+        scroll.apply { isVerticalScrollBarEnabled = false; isVerticalFadingEdgeEnabled = true; setFadingEdgeLength(dp(48)); addView(lines, LayoutParams(MATCH, WRAP)) }
         lyricsFrame.apply {
             addView(scroll, LayoutParams(MATCH, MATCH))
             addView(messageBox.apply {
@@ -257,8 +258,8 @@ class LyricsView(ctx: Context) : FrameLayout(ctx) {
         val w = width - paddingLeft - paddingRight; val h = height - paddingTop - paddingBottom
         if (w <= 0 || h <= 0) return
         fun px(v: TextView, size: Float) = v.setTextSize(TypedValue.COMPLEX_UNIT_PX, size)
-        val hs = (h * 0.04f).coerceIn(dp(12).toFloat(), dp(18).toFloat())
-        px(title, hs); px(artist, hs * 0.9f); px(moreBtn, hs * 1.9f)
+        val hs = (h * 0.05f).coerceIn(dp(14).toFloat(), dp(22).toFloat())
+        px(title, hs); px(artist, hs * 0.9f); px(moreBtn, hs * 2.6f)
         title.maxWidth = (w * 0.55f).toInt()
         fun size(v: View, s: Int, margin: Int = 0) {
             val lp = v.layoutParams as? LinearLayout.LayoutParams ?: return
@@ -276,7 +277,7 @@ class LyricsView(ctx: Context) : FrameLayout(ctx) {
 
         val areaH = lyricsFrame.height
         if (areaH <= 0) return
-        val textPx = (areaH / 7.2f).coerceIn(dp(15).toFloat(), dp(34).toFloat()).coerceAtMost(w / 13f)
+        val textPx = (areaH / 6.0f).coerceIn(dp(15).toFloat(), dp(40).toFloat()).coerceAtMost(w / 11f)
         val padV = areaH / 2
         val padH = (w * 0.07f).toInt()
         val key = "${textPx.toInt()}|$padV|$w"

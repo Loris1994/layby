@@ -97,7 +97,10 @@ object CarController {
     private fun applyVisibleArea() {
         val r = visibleArea ?: return
         if (w <= 0 || h <= 0) return
-        ui?.setVisibleInsets(r.left.coerceAtLeast(0), r.top.coerceAtLeast(0), (w - r.right).coerceAtLeast(0), (h - r.bottom).coerceAtLeast(0))
+        // Only left and right: that is where the split-screen panel sits. The top and bottom the car reports are
+        // cautious (they leave out room for the template's invisible buttons): on a real car about a third of the
+        // screen stayed empty, so those are ignored and the whole height is used.
+        ui?.setVisibleInsets(r.left.coerceAtLeast(0), 0, (w - r.right).coerceAtLeast(0), 0)
     }
 
     fun detachSurface() {
