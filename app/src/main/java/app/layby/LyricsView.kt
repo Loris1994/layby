@@ -18,6 +18,7 @@ import android.media.session.PlaybackState
 import android.os.Bundle
 import android.os.SystemClock
 import android.text.TextUtils
+import android.util.TypedValue
 import android.view.Gravity
 import android.view.View
 import android.widget.FrameLayout
@@ -65,6 +66,16 @@ class LyricsView(ctx: Context) : FrameLayout(ctx) {
     private val times = TextView(ctx)
     private val actions = LinearLayout(ctx)
     private val modeBtn = TextView(ctx)
+    // New layout: lyrics take the whole screen; title/artist in a thin header; three buttons at the bottom;
+    // everything else (queue, search, video, Spotify's own buttons) is behind the small "⋯".
+    private val moreBtn = TextView(ctx)
+    private val moreSheet = FrameLayout(ctx)
+    private val sheetScroll = ScrollView(ctx)
+    private val sheetBox = LinearLayout(ctx)
+    private val prevBtn = ImageView(ctx)
+    private val nextBtn = ImageView(ctx)
+    private var lineSizePx = 0f
+    private var metricsKey = ""
     private var actionKey = ""
     private var lastActiveId = -1L
 
@@ -111,56 +122,21 @@ class LyricsView(ctx: Context) : FrameLayout(ctx) {
         background = GradientDrawable(GradientDrawable.Orientation.TL_BR, intArrayOf(0xFF0E2A1A.toInt(), 0xFF0B0B12.toInt()))
         isClickable = true
 
-        val left = LinearLayout(ctx).apply {
-            orientation = LinearLayout.VERTICAL
-            gravity = Gravity.CENTER // centred on the screen, not stuck to the top
-            setPadding(dp(20), dp(14), dp(10), dp(10))
-            addView(art.apply {
-                scaleType = ImageView.ScaleType.CENTER_CROP
-                background = rounded(0xFF1DB954.toInt(), 12); clipToOutline = true
-            }, LinearLayout.LayoutParams(dp(132), dp(132)))
+        // Thin header: title · artist, and the "⋯" menu
+        val header = LinearLayout(ctx).apply {
+            gravity = Gravity.CENTER_VERTICAL
+            setPadding(dp(18), dp(4), dp(6), 0)
             addView(title.apply {
-                textSize = 18f; setTypeface(typeface, Typeface.BOLD); setTextColor(Color.WHITE)
-                gravity = Gravity.CENTER; maxLines = 2; ellipsize = TextUtils.TruncateAt.END; setPadding(0, dp(8), 0, 0)
-            }, LinearLayout.LayoutParams(dp(240), WRAP))
+                setTypeface(typeface, Typeface.BOLD); setTextColor(Color.WHITE); maxLines = 1; ellipsize = TextUtils.TruncateAt.END
+            }, LinearLayout.LayoutParams(WRAP, WRAP))
             addView(artist.apply {
-                textSize = 14f; setTextColor(0xFFB3B3B3.toInt()); gravity = Gravity.CENTER
-                maxLines = 1; ellipsize = TextUtils.TruncateAt.END
-            }, LinearLayout.LayoutParams(dp(240), WRAP))
-            addView(playingFrom.apply {
-                textSize = 12f; setTextColor(0xFF1ED760.toInt()); gravity = Gravity.CENTER
-                maxLines = 1; ellipsize = TextUtils.TruncateAt.END; setPadding(0, dp(4), 0, 0)
-                setOnClickListener { openBrowse(TAB_QUEUE) } // "back to the playlist": what's playing next in it
-            }, LinearLayout.LayoutParams(dp(240), WRAP))
-            addView(progressBox.apply {
-                background = rounded(0x33FFFFFF, 2)
-                addView(progress.apply { background = rounded(0xFF1DB954.toInt(), 2); pivotX = 0f; scaleX = 0f }, LayoutParams(MATCH, MATCH))
-            }, LinearLayout.LayoutParams(dp(210), dp(4)).apply { topMargin = dp(10) })
-            addView(times.apply { textSize = 11f; setTextColor(0xFF9A9A9A.toInt()); gravity = Gravity.CENTER })
-            addView(LinearLayout(ctx).apply {
-                gravity = Gravity.CENTER
-                addView(button(R.drawable.ms_prev) { if (videoOn) videoSeek(-10) else controller?.transportControls?.skipToPrevious() })
-                addView(playBtn.also { styleButton(it, big = true); it.setOnClickListener { playPause() } },
-                    LinearLayout.LayoutParams(dp(62), dp(62)).apply { setMargins(dp(10), 0, dp(10), 0) })
-                addView(button(R.drawable.ms_next) { if (videoOn) videoSeek(30) else controller?.transportControls?.skipToNext() })
-            }, LinearLayout.LayoutParams(WRAP, WRAP).apply { topMargin = dp(8) })
-            // Spotify's own extra buttons (shuffle, repeat, like…), as Spotify offers them
-            addView(actions.apply { gravity = Gravity.CENTER }, LinearLayout.LayoutParams(WRAP, WRAP).apply { topMargin = dp(8) })
-            addView(modeBtn.apply {
-                textSize = 13f; setTextColor(Color.WHITE); gravity = Gravity.CENTER; setTypeface(typeface, Typeface.BOLD)
-                background = rounded(0x33FFFFFF, 999); setPadding(dp(14), dp(8), dp(14), dp(8))
-                setOnClickListener { if (browsing) closeBrowse() else openBrowse(tab) }
-            }, LinearLayout.LayoutParams(WRAP, WRAP).apply { topMargin = dp(10) })
-            addView(videoBtn.apply {
-                textSize = 13f; setTextColor(Color.WHITE); gravity = Gravity.CENTER; setTypeface(typeface, Typeface.BOLD)
-                background = rounded(0x55E62117, 999); setPadding(dp(14), dp(8), dp(14), dp(8))
-                setOnClickListener { if (videoOn) closeVideo() else openVideo() }
-            }, LinearLayout.LayoutParams(WRAP, WRAP).apply { topMargin = dp(8) })
-            addView(TextView(ctx).apply {
-                text = tr("Spotify's own app  ›"); textSize = 12f; setTextColor(0xFFCCCCCC.toInt()); gravity = Gravity.CENTER
-                setPadding(dp(12), dp(6), dp(12), dp(6))
-                setOnClickListener { onOpenSpotifyApp?.invoke() }
-            }, LinearLayout.LayoutParams(WRAP, WRAP).apply { topMargin = dp(4) })
+                setTextColor(0xFF9A9A9A.toInt()); maxLines = 1; ellipsize = TextUtils.TruncateAt.END
+            }, LinearLayout.LayoutParams(0, WRAP, 1f).apply { marginStart = dp(10) })
+            addView(moreBtn.apply {
+                text = "⋯"; setTextColor(0xFFDDDDDD.toInt()); gravity = Gravity.CENTER
+                contentDescription = tr("More")
+                setOnClickListener { if (moreSheet.visibility == VISIBLE) closeSheet() else openSheet() }
+            }, LinearLayout.LayoutParams(dp(48), dp(48)))
         }
 
         // Lyrics
@@ -176,9 +152,10 @@ class LyricsView(ctx: Context) : FrameLayout(ctx) {
                     background = rounded(0xFF1DB954.toInt(), 999); setPadding(dp(24), dp(10), dp(24), dp(10)); visibility = GONE
                 }, LinearLayout.LayoutParams(WRAP, WRAP).apply { topMargin = dp(14) })
             }, LayoutParams(MATCH, MATCH))
+            addOnLayoutChangeListener { _, _, t, _, b, _, ot, _, ob -> if (b - t != ob - ot) applyMetrics() }
         }
 
-        // Browse panel: tabs + list
+        // Browse panel: tabs + list (opened from the "⋯" menu)
         panel.apply {
             orientation = LinearLayout.VERTICAL; visibility = GONE
             background = rounded(0x22000000, 14)
@@ -189,18 +166,129 @@ class LyricsView(ctx: Context) : FrameLayout(ctx) {
             addView(listScroll, LinearLayout.LayoutParams(MATCH, 0, 1f))
         }
 
-        val right = LinearLayout(ctx).apply {
-            orientation = LinearLayout.VERTICAL
-            addView(lyricsFrame, LinearLayout.LayoutParams(MATCH, 0, 1f))
-            addView(panel, LinearLayout.LayoutParams(MATCH, 0, 0f).apply { setMargins(dp(8), dp(4), dp(12), dp(10)) })
+        // Progress: a thin line above the buttons
+        progressBox.apply {
+            background = rounded(0x33FFFFFF, 2)
+            addView(progress.apply { background = rounded(0xFF1DB954.toInt(), 2); pivotX = 0f; scaleX = 0f }, LayoutParams(MATCH, MATCH))
+        }
+
+        // The three buttons: previous, play/pause, next
+        prevBtn.apply { setImageResource(R.drawable.ms_prev); styleButton(this, big = false)
+            setOnClickListener { if (videoOn) videoSeek(-10) else controller?.transportControls?.skipToPrevious() } }
+        nextBtn.apply { setImageResource(R.drawable.ms_next); styleButton(this, big = false)
+            setOnClickListener { if (videoOn) videoSeek(30) else controller?.transportControls?.skipToNext() } }
+        playBtn.also { styleButton(it, big = true); it.setOnClickListener { playPause() } }
+        val controls = LinearLayout(ctx).apply {
+            gravity = Gravity.CENTER
+            setPadding(0, dp(4), 0, dp(8))
+            addView(prevBtn, LinearLayout.LayoutParams(dp(56), dp(56)))
+            addView(playBtn, LinearLayout.LayoutParams(dp(64), dp(64)).apply { setMargins(dp(24), 0, dp(24), 0) })
+            addView(nextBtn, LinearLayout.LayoutParams(dp(56), dp(56)))
         }
 
         addView(LinearLayout(ctx).apply {
-            addView(left, LinearLayout.LayoutParams(dp(270), MATCH))
-            addView(right, LinearLayout.LayoutParams(0, MATCH, 1f))
+            orientation = LinearLayout.VERTICAL
+            addView(header, LinearLayout.LayoutParams(MATCH, WRAP))
+            addView(lyricsFrame, LinearLayout.LayoutParams(MATCH, 0, 1f))
+            addView(panel, LinearLayout.LayoutParams(MATCH, 0, 0f).apply { setMargins(dp(8), dp(4), dp(12), dp(6)) })
+            addView(progressBox, LinearLayout.LayoutParams(MATCH, dp(3)).apply { setMargins(dp(18), dp(2), dp(18), 0) })
+            addView(controls, LinearLayout.LayoutParams(MATCH, WRAP))
         }, LayoutParams(MATCH, MATCH))
+
+        // "⋯" menu: what used to crowd the screen
+        playingFrom.apply {
+            textSize = 13f; setTextColor(0xFF1ED760.toInt()); gravity = Gravity.CENTER
+            maxLines = 2; ellipsize = TextUtils.TruncateAt.END; setPadding(dp(4), dp(4), dp(4), dp(4))
+            setOnClickListener { closeSheet(); openBrowse(TAB_QUEUE) }
+        }
+        modeBtn.apply {
+            textSize = 14f; setTextColor(Color.WHITE); gravity = Gravity.CENTER; setTypeface(typeface, Typeface.BOLD)
+            background = rounded(0x33FFFFFF, 999); setPadding(dp(14), dp(10), dp(14), dp(10))
+            setOnClickListener { closeSheet(); if (browsing) closeBrowse() else openBrowse(tab) }
+        }
+        videoBtn.apply {
+            textSize = 14f; setTextColor(Color.WHITE); gravity = Gravity.CENTER; setTypeface(typeface, Typeface.BOLD)
+            background = rounded(0x55E62117, 999); setPadding(dp(14), dp(10), dp(14), dp(10))
+            setOnClickListener { closeSheet(); if (videoOn) closeVideo() else openVideo() }
+        }
+        sheetBox.apply {
+            orientation = LinearLayout.VERTICAL; setPadding(dp(12), dp(12), dp(12), dp(12))
+            addView(playingFrom, LinearLayout.LayoutParams(MATCH, WRAP))
+            addView(modeBtn, LinearLayout.LayoutParams(MATCH, WRAP).apply { topMargin = dp(8) })
+            addView(videoBtn, LinearLayout.LayoutParams(MATCH, WRAP).apply { topMargin = dp(8) })
+            addView(actions.apply { gravity = Gravity.CENTER }, LinearLayout.LayoutParams(MATCH, WRAP).apply { topMargin = dp(10) })
+            addView(TextView(ctx).apply {
+                text = tr("Spotify's own app  ›"); textSize = 13f; setTextColor(0xFFCCCCCC.toInt()); gravity = Gravity.CENTER
+                setPadding(dp(12), dp(10), dp(12), dp(6))
+                setOnClickListener { closeSheet(); onOpenSpotifyApp?.invoke() }
+            }, LinearLayout.LayoutParams(MATCH, WRAP).apply { topMargin = dp(4) })
+        }
+        sheetScroll.apply { background = rounded(0xF01B201C.toInt(), 14); addView(sheetBox, LayoutParams(MATCH, WRAP)) }
+        moreSheet.apply {
+            visibility = GONE; setBackgroundColor(0x99000000.toInt()); isClickable = true
+            setOnClickListener { closeSheet() }
+            addView(sheetScroll, LayoutParams(dp(300), MATCH, Gravity.END).apply { setMargins(dp(8), dp(8), dp(8), dp(8)) })
+        }
+        addView(moreSheet, LayoutParams(MATCH, MATCH))
+
         updateMode()
         updateVideoButton()
+    }
+
+    /** Padding = the parts of the screen covered by the car's own panels; everything inside is laid out in the rest. */
+    fun setVisibleInsets(l: Int, t: Int, r: Int, b: Int) {
+        if (paddingLeft == l && paddingTop == t && paddingRight == r && paddingBottom == b) return
+        setPadding(l, t, r, b)
+        metricsKey = ""
+        post { applyMetrics() }
+    }
+
+    private fun openSheet() { moreSheet.visibility = VISIBLE }
+    private fun closeSheet() { moreSheet.visibility = GONE }
+
+    override fun onSizeChanged(w: Int, h: Int, ow: Int, oh: Int) { super.onSizeChanged(w, h, ow, oh); applyMetrics() }
+
+    /**
+     * Sizes come from the space really available (the car screen, or the smaller area when split), never from fixed
+     * numbers: the lyrics text is a fraction of the lyrics area, so a tall screen shows many lines and a small one
+     * about three. The buttons and the header follow the screen height.
+     */
+    private fun applyMetrics() {
+        val w = width - paddingLeft - paddingRight; val h = height - paddingTop - paddingBottom
+        if (w <= 0 || h <= 0) return
+        fun px(v: TextView, size: Float) = v.setTextSize(TypedValue.COMPLEX_UNIT_PX, size)
+        val hs = (h * 0.04f).coerceIn(dp(12).toFloat(), dp(18).toFloat())
+        px(title, hs); px(artist, hs * 0.9f); px(moreBtn, hs * 1.9f)
+        title.maxWidth = (w * 0.55f).toInt()
+        fun size(v: View, s: Int, margin: Int = 0) {
+            val lp = v.layoutParams as? LinearLayout.LayoutParams ?: return
+            if (lp.width != s || lp.height != s || lp.leftMargin != margin) { lp.width = s; lp.height = s; lp.setMargins(margin, 0, margin, 0); v.layoutParams = lp }
+        }
+        val play = (h * 0.14f).coerceIn(dp(44).toFloat(), dp(72).toFloat()).toInt()
+        val side = (play * 0.85f).toInt()
+        size(playBtn, play, (play * 0.38f).toInt()); size(prevBtn, side); size(nextBtn, side)
+        playBtn.setPadding((play * 0.27f).toInt(), (play * 0.27f).toInt(), (play * 0.27f).toInt(), (play * 0.27f).toInt())
+        val sp = (side * 0.22f).toInt(); prevBtn.setPadding(sp, sp, sp, sp); nextBtn.setPadding(sp, sp, sp, sp)
+        (sheetScroll.layoutParams as? LayoutParams)?.let {
+            val ww = (w * 0.6f).toInt().coerceIn(dp(240), dp(440)).coerceAtMost(w - dp(16))
+            if (it.width != ww) { it.width = ww; sheetScroll.layoutParams = it }
+        }
+
+        val areaH = lyricsFrame.height
+        if (areaH <= 0) return
+        val textPx = (areaH / 7.2f).coerceIn(dp(15).toFloat(), dp(34).toFloat()).coerceAtMost(w / 13f)
+        val padV = areaH / 2
+        val padH = (w * 0.07f).toInt()
+        val key = "${textPx.toInt()}|$padV|$w"
+        if (key == metricsKey) return
+        metricsKey = key
+        lineSizePx = textPx
+        lines.setPadding(padH, padV, padH, padV)
+        for (i in 0 until lines.childCount) (lines.getChildAt(i) as? TextView)?.let {
+            px(it, textPx * (if (it.tag == "small") 0.7f else 1f))
+        }
+        px(message, (textPx * 0.85f).coerceAtLeast(dp(14).toFloat()))
+        current = -2; post { update() } // restyle and centre the current line again with the new sizes
     }
 
     // ---------- lifecycle ----------
@@ -215,6 +303,7 @@ class LyricsView(ctx: Context) : FrameLayout(ctx) {
     }
 
     fun stop() {
+        closeSheet()
         closeVideo()
         running = false
         removeCallbacks(tick)
@@ -239,6 +328,7 @@ class LyricsView(ctx: Context) : FrameLayout(ctx) {
 
     /** Back on this screen: up in the library, then close the panel. Returns false when there's nothing to go back to. */
     fun back(): Boolean {
+        if (moreSheet.visibility == VISIBLE) { closeSheet(); return true }
         if (videoOn) { closeVideo(); return true }
         if (browsing && tab == TAB_LIBRARY && path.size > 1) { path.removeAt(path.size - 1); loadLibrary(); return true }
         if (browsing) { closeBrowse(); return true }
@@ -293,7 +383,7 @@ class LyricsView(ctx: Context) : FrameLayout(ctx) {
     /** Lyrics fill the right side; while browsing they shrink to a strip and the panel opens below. */
     private fun updateMode() {
         (lyricsFrame.layoutParams as? LinearLayout.LayoutParams)?.let {
-            if (browsing) { it.height = dp(130); it.weight = 0f } else { it.height = 0; it.weight = 1f }
+            if (browsing) { it.height = if (height > 0) (height * 0.3f).toInt().coerceIn(dp(90), dp(160)) else dp(130); it.weight = 0f } else { it.height = 0; it.weight = 1f }
             lyricsFrame.layoutParams = it
         }
         (panel.layoutParams as? LinearLayout.LayoutParams)?.let { it.weight = if (browsing) 1f else 0f; panel.layoutParams = it }
@@ -484,7 +574,6 @@ class LyricsView(ctx: Context) : FrameLayout(ctx) {
         }
         messageBox.visibility = GONE
         scroll.visibility = VISIBLE
-        lines.setPadding(dp(16), dp(120), dp(28), dp(200))
         if (r!!.synced.isNotEmpty()) {
             lineViews = r.synced.map { l ->
                 lineView(l.text.ifBlank { "♪" }).apply { setOnClickListener { controller?.transportControls?.seekTo(l.timeMs) } }
@@ -495,15 +584,31 @@ class LyricsView(ctx: Context) : FrameLayout(ctx) {
             r.plain.lines().forEach { lines.addView(lineView(it.ifBlank { " " }).apply { setTextColor(0xFFE0E0E0.toInt()) }) }
         }
         lineViews.forEach { lines.addView(it) }
+        metricsKey = ""; applyMetrics()
+        lineViews.forEachIndexed { idx, tv -> styleLine(tv, idx + 1) }
         scroll.scrollTo(0, 0)
         update()
     }
 
     private fun lineView(t: String, small: Boolean = false) = TextView(context).apply {
-        text = t; textSize = if (small) 14f else 22f
-        setTextColor(if (small) 0xFF9A9A9A.toInt() else 0x66FFFFFF)
+        text = t
+        setTextSize(TypedValue.COMPLEX_UNIT_PX, (if (lineSizePx > 0f) lineSizePx else dp(22).toFloat()) * (if (small) 0.7f else 1f))
+        tag = if (small) "small" else null
+        gravity = Gravity.CENTER_HORIZONTAL
+        setTextColor(if (small) 0xFF9A9A9A.toInt() else 0xFF3E3E3E.toInt())
         setTypeface(typeface, Typeface.BOLD)
-        setPadding(0, dp(6), 0, dp(6))
+        setPadding(0, (lineSizePx * 0.22f).toInt().coerceAtLeast(dp(4)), 0, (lineSizePx * 0.22f).toInt().coerceAtLeast(dp(4)))
+    }
+
+    /**
+     * Same size for every line, so nothing re-wraps or jumps when the song moves on: only colour changes with the
+     * distance from the line being sung, and the current line is drawn a little bigger (a scale, not a new layout).
+     */
+    private fun styleLine(tv: TextView, distance: Int) {
+        val d = kotlin.math.abs(distance)
+        tv.setTextColor(when (d) { 0 -> Color.WHITE; 1 -> 0xFF8C8C8C.toInt(); 2 -> 0xFF5F5F5F.toInt(); else -> 0xFF3E3E3E.toInt() })
+        val sc = if (d == 0) 1.12f else 1f
+        if (tv.scaleX != sc) tv.animate().scaleX(sc).scaleY(sc).setDuration(160).start()
     }
 
     private fun showInfo(text: String, button: String?, onClick: () -> Unit) {
@@ -561,10 +666,9 @@ class LyricsView(ctx: Context) : FrameLayout(ctx) {
         // A little early, so the highlight lands as the line starts rather than after.
         val i = synced.indexOfLast { it.timeMs <= pos + 250 }
         if (i == current) return
-        lineViews.getOrNull(current)?.apply { setTextColor(0x66FFFFFF); textSize = 22f }
         current = i
+        lineViews.forEachIndexed { idx, tv -> styleLine(tv, idx - i) }
         val v = lineViews.getOrNull(i) ?: return
-        v.setTextColor(Color.WHITE); v.textSize = if (browsing) 24f else 28f
         v.post { scroll.smoothScrollTo(0, (v.top - scroll.height / 2 + v.height / 2).coerceAtLeast(0)) }
     }
 
@@ -707,16 +811,11 @@ class LyricsView(ctx: Context) : FrameLayout(ctx) {
         setOnClickListener { onClick() }
     }
 
-    private fun button(res: Int, onClick: () -> Unit) = ImageView(context).apply {
-        setImageResource(res); styleButton(this, big = false); setOnClickListener { onClick() }
-        layoutParams = LinearLayout.LayoutParams(dp(50), dp(50))
-    }
-
     private fun styleButton(v: ImageView, big: Boolean) {
         v.scaleType = ImageView.ScaleType.FIT_CENTER
-        val pad = dp(if (big) 15 else 12); v.setPadding(pad, pad, pad, pad)
+        val pad = dp(if (big) 18 else 12); v.setPadding(pad, pad, pad, pad)
         v.setColorFilter(if (big) Color.BLACK else Color.WHITE)
-        v.background = rounded(if (big) 0xFF1DB954.toInt() else 0x33FFFFFF, 999)
+        v.background = if (big) rounded(Color.WHITE, 999) else null
     }
 
     /** A Material Symbols icon on the left of a text button. */

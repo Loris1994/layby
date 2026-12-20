@@ -84,6 +84,8 @@ class BrowserScreen(carContext: CarContext) : Screen(carContext), SurfaceCallbac
         CarController.attachSurface(carContext, surfaceContainer)
 
     override fun onSurfaceDestroyed(surfaceContainer: SurfaceContainer) = CarController.detachSurface()
+    /** The part of the screen not covered by the car's own widgets (split screen: the other panel sits on top of ours). */
+    override fun onVisibleAreaChanged(visibleArea: android.graphics.Rect) = CarController.setVisibleArea(visibleArea)
     override fun onClick(x: Float, y: Float) = CarController.onClick(x, y)
     override fun onScroll(distanceX: Float, distanceY: Float) = CarController.onScroll(distanceX, distanceY)
     override fun onScale(focusX: Float, focusY: Float, scaleFactor: Float) = CarController.onScale(scaleFactor)

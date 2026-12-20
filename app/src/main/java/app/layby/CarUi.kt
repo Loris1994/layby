@@ -51,6 +51,9 @@ class CarUi(ctx: Context, private val withToolbar: Boolean = false) : FrameLayou
     private val saver = ScreensaverView(ctx) { showHome() }.apply { visibility = GONE }
     private val mirror = FrameLayout(ctx).apply { setBackgroundColor(Color.BLACK); visibility = GONE }
     private val mirrorHint = TextView(ctx)
+    /** Keeps the Spotify lyrics screen inside the part of the car screen that is really visible (split screen). */
+    fun setVisibleInsets(l: Int, t: Int, r: Int, b: Int) = lyrics.setVisibleInsets(l, t, r, b)
+
     private val lyrics = LyricsView(ctx).apply { visibility = GONE; onOpenSpotifyApp = { showMirror(NowPlaying.SPOTIFY) } }
     private val books = BooksView(ctx).apply { visibility = GONE }
     private val videos = VideosView(ctx).apply { visibility = GONE }

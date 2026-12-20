@@ -82,9 +82,22 @@ object CarController {
             }
         }
         w = container.width; h = container.height; dpi = newDpi
+        applyVisibleArea()
         anchorX = w / 2f; anchorY = h / 2f
         applyDriving()
         CarMedia.start(context) // steering-wheel buttons for what plays on the car screen
+    }
+
+    // What the car really shows of our screen. In split screen another panel is drawn over part of it, so our
+    // screens must stay inside this rectangle or buttons and text end up hidden underneath.
+    private var visibleArea: android.graphics.Rect? = null
+
+    fun setVisibleArea(r: android.graphics.Rect) { visibleArea = android.graphics.Rect(r); applyVisibleArea() }
+
+    private fun applyVisibleArea() {
+        val r = visibleArea ?: return
+        if (w <= 0 || h <= 0) return
+        ui?.setVisibleInsets(r.left.coerceAtLeast(0), r.top.coerceAtLeast(0), (w - r.right).coerceAtLeast(0), (h - r.bottom).coerceAtLeast(0))
     }
 
     fun detachSurface() {
