@@ -217,7 +217,7 @@ class GamesView(ctx: Context) : FrameLayout(ctx) {
         }
         w.visibility = VISIBLE
         GameInput.setPhoneState(null)
-        GameInput.sendToCar = { json -> post { web?.evaluateJavascript("window.L&&L.fromPhone($json)", null) } }
+        GameInput.sendToCar = { json -> post { web?.evaluateJavascript("typeof L!=='undefined'&&L.fromPhone($json)", null) } }
         val enc = { s: String -> java.net.URLEncoder.encode(s, "UTF-8") }
         val with = GameInput.playWith?.let { (id, host) -> "&with=${enc(id)}&host=${if (host) 1 else 0}" } ?: ""
         GameInput.playWith = null
@@ -255,7 +255,7 @@ class GamesView(ctx: Context) : FrameLayout(ctx) {
     private fun sendInput() {
         lastPush = System.currentTimeMillis()
         val w = web ?: return
-        w.evaluateJavascript("window.L&&L.input(${GameInput.x},${GameInput.y},${GameInput.a},${GameInput.b},${GameInput.k})", null)
+        w.evaluateJavascript("typeof L!=='undefined'&&L.input(${GameInput.x},${GameInput.y},${GameInput.a},${GameInput.b},${GameInput.k})", null)
     }
 
     override fun onDetachedFromWindow() {
